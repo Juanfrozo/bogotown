@@ -55,9 +55,10 @@ function poligono(c,ring,agua,nivel=0,bajo=false,cupo=null){
  const {puntos}=c,desde=puntos.length
  puntos.push(x0,z0,x1,z1)
  for(const [x,z] of ring)puntos.push(x,z)
- const obj={lados:null,desde,hasta:puntos.length,agua,nivel,bajo,cupo}
+ const obj={cede:null,lados:null,desde,hasta:puntos.length,agua,nivel,bajo,cupo}
  c.poligonos.push(obj)
  insertar(c,obj,x0,z0,x1,z1)
+ return obj
 }
 const lejosDeCaja=({lados:p,desde:k},x,z,r)=>x<p[k]-r||x>p[k+2]+r||z<p[k+1]-r||z>p[k+3]+r
 function toca(o,x,z,r){
@@ -81,7 +82,7 @@ export function registrar(id,[vias,predios,zonas,arboles]){
  // barrio y cars. Los de tramos se agregan y retiran después de este prefijo.
  if(fijos<0){
   fijos=obstacles.length
-  for(const [x,z,radio,bajo] of obstacles)insertar(null,{x,z,radio,bajo,fijo:true},x-radio,z-radio,x+radio,z+radio)
+  for(const [x,z,radio,bajo] of obstacles)insertar(null,{x,z,radio,bajo,fijo:true,cede:posteFino(x,z,radio)},x-radio,z-radio,x+radio,z+radio)
  }
  retirar(id)
  bicis.registrar(id,zonas)
@@ -133,7 +134,7 @@ export function registrar(id,[vias,predios,zonas,arboles]){
  const rectangulo=(x,z,ancho,largo,giro=0,nivel=0,bajo=min(ancho,largo)<=2.6,cupo=null,elevado=false)=>{
   const u=Math.cos(giro),v=Math.sin(giro),a=ancho*.5,l=largo*.5
   const p=(s,d)=>[x+u*s-v*d,z+v*s+u*d]
-  poligono(c,[p(-a,-l),p(a,-l),p(a,l),p(-a,l)],elevado,nivel,bajo,cupo)
+  poligono(c,[p(-a,-l),p(a,-l),p(a,l),p(-a,l)],elevado,nivel,bajo,cupo).cede=posteFino(x,z,max(a,l))
  }
  const huellaCampus=murosSector(id,rectangulo)
  obstaculosEje93(rectangulo,id)
@@ -157,9 +158,9 @@ export function registrar(id,[vias,predios,zonas,arboles]){
  if(id==='4_5')obstaculosLiceo(rectangulo)
  if(id==='2_0')obstaculosParque(rectangulo)
  for(const [tipo,ring] of zonas)if(tipo===3)poligono(c,ring,true)
- for(const [x,z,h] of arboles){
+ for(const [x,z,h,tipo] of arboles){
   const radio=max(.085,min(.26,h*.018))
-  insertar(c,{x,z,radio},x-radio,z-radio,x+radio,z+radio)
+  insertar(c,{x,z,radio,cede:tipo===ARBUSTO&&h<=ALTO_MATA?{x,z,mata:h}:null},x-radio,z-radio,x+radio,z+radio)
  }
  const lados=Float64Array.from(c.puntos)
  for(const o of c.poligonos)o.lados=lados
@@ -267,8 +268,15 @@ const vecinos=[[0,0],[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]]
 let paredes=0
 // 0 libre, 1 obstáculo, 2 borde de la ciudad o sector todavía sin cargar.
 let colisionBus
+// Lo último que tocó un vehículo: lo que cede (mata o poste de señal) y el tronco que lo detuvo.
+export const roce={cede:null,tronco:null}
+// Hasta esta altura (m) un arbusto cede ante el carro. Los más altos ya tienen leño que lo para.
+const ARBUSTO=8,ALTO_MATA=3
+// Radio máximo (m) del tubo de una señal. Bolardos, faroles y semáforos son más gruesos y sí detienen.
+const POSTE=.075
+const posteFino=(x,z,radio)=>radio<=POSTE?{x,z,mata:0}:null
 export function operadorBus(fn){colisionBus=fn}
-function bloqueoFijo(x,z,r,nivel,soloFijos,vehiculo=false,salvar=false){
+function bloqueoFijo(x,z,r,nivel,soloFijos,vehiculo=false,salvar=false,pisar=0){
  // El contorno sigue la unión de sectores cargados, incluidas las prolongaciones.
  const k=tile(x-r,z-r)
  if(!celdas.has(k))return 2
@@ -284,7 +292,15 @@ function bloqueoFijo(x,z,r,nivel,soloFijos,vehiculo=false,salvar=false){
  const barrio=abs(x)<300&&abs(z+115)<300
  if(barrio)for(let n=fijos;n<obstacles.length;n++){
   const o=obstacles[n]
-  if(!(salvar&&o[3])&&(x-o[0])**2+(z-o[1])**2<(r+o[2])**2)return 1
+  if(!(salvar&&o[3])&&(x-o[0])**2+(z-o[1])**2<(r+o[2])**2){
+   if(pisar){
+    // Se guarda en el arreglo para reconocer el mismo poste en el paso siguiente.
+    const q=o.punto??={x:o[0],z:o[1],mata:0}
+    if(pisar>1&&o[2]<=POSTE){roce.cede=q;continue}
+    roce.tronco=q
+   }
+   return 1
+  }
  }
  for(let i=floor((x-r)/16);i<=floor((x+r)/16);i++)for(let j=floor((z-r)/16);j<=floor((z+r)/16);j++){
   const clave=i*8192+j
@@ -299,6 +315,11 @@ function bloqueoFijo(x,z,r,nivel,soloFijos,vehiculo=false,salvar=false){
    if(o.cupo?.fuera)continue
    if(o.fijo&&!barrio||salvar&&o.bajo)continue
    if(!toca(o,x,z,r))continue
+   if(pisar){
+    // Las dos ruedas pasan sobre la mata, pero no tumban un poste.
+    if(o.cede&&(o.cede.mata||pisar>1)){roce.cede=o.cede;continue}
+    if(o.radio)roce.tronco=o
+   }
    if(o.agua&&(soloFijos||!vehiculo&&pisoMuelle?.(x,z,r)!=null||calleCercana(x,z)[0]<=0))continue
    return 1
   }
@@ -368,8 +389,8 @@ export function tocaAuto(q,x,z,r){
  const m=q.contorno
  return abs(dx*u+dz*v)<(m?.ancho??.98)+r&&abs(dx*v-dz*u+(m?.centro??0))<(m?.largo??2.24)+r
 }
-export function bloqueo(x,z,r,except=null,checkCars=true,nivel=except?.nivel||0,soloFijos=false,cache=null,salvar=false){
- const hit=bloqueoFijo(x,z,r,nivel,soloFijos,false,salvar)
+export function bloqueo(x,z,r,except=null,checkCars=true,nivel=except?.nivel||0,soloFijos=false,cache=null,salvar=false,pisar=0){
+ const hit=bloqueoFijo(x,z,r,nivel,soloFijos,false,salvar,pisar)
  if(hit)return hit
  if(checkCars&&(colisionBus?.(x,z,r,nivel,except)||patrullas.length&&tocaPatrulla(x,z,r,nivel,except)||ajenos.length&&tocaAjeno(x,z,r,nivel)))return 1
  if(checkCars&&!soloFijos)for(const list of candidatos(cache,x,z,r))for(const q of list){
