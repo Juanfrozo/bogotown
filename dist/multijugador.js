@@ -456,6 +456,8 @@ export function multijugador({T,scene,p,altura,piso,say,hud,salud,sonar,liberar,
   // Para el mapa grande (G)
   puntos:()=>[...otros.values()].filter(o=>o.listo).map(o=>({x:o.ahora.x,z:o.ahora.z,nombre:o.nombre||'…',color:o.color})),
   get activo(){return !!yo},
+  // Los que van manejando, para que la ciclovía no ponga niños cerca.
+  motores(lista){for(const o of otros.values())if(o.listo&&o.ahora.s)lista.push(o.ahora)},
   // Llamado por accion.js en cada disparo propio
   tiro(x,y,z,tx,ty,tz){if(yo)enviar({t:'tiro',x:+x.toFixed(2),y:+y.toFixed(2),z:+z.toFixed(2),tx:+tx.toFixed(2),ty:+ty.toFixed(2),tz:+tz.toFixed(2)})},
   actualizar(dt,propio){

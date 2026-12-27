@@ -1,3 +1,4 @@
+import {cierre} from './calzadaCerrada.js'
 import {R} from './nivelGrafico.js'
 import {acabadoBus} from './loteTM.js'
 import {altura} from './relieve.js'
@@ -1914,6 +1915,7 @@ function posicionCircuito(r,t,out){
 // 17 y sus empalmes con la 93 y la 93B, sin copiar la geometría del giro.
 export function circuitoLigero(q,d){
  const r=q.circuito
+ if(cierre.rutas?.[r])return false
  if(d<0||d>(r<4?escalasCircuito[r]:curvas[r-4].largo)-2)return false
  posicionCircuito(r,d/escalasCircuito[r],poseCircuito)
  q.X=poseCircuito.x;q.Z=poseCircuito.z;q.A=poseCircuito.a
@@ -1922,6 +1924,15 @@ export function circuitoLigero(q,d){
  q.maximo=r===0?5.08:r===2?1.92:2.25
  q.lado=bici?(r===0?5.08:1.86):r===0?1.65:1.57
  return true
+}
+// Qué circuitos del núcleo pasan por una calzada cerrada.
+export function circuitosCerrados(dentro){
+ const pose={x:0,z:0,a:0},r=[0,1,2,3,4,5].map(r=>{
+  const largo=r<4?1:curvas[r-4].largo;let n=0
+  for(let i=0;i<=40;i++){posicionCircuito(r,largo*i/40,pose);if(dentro(pose.x,pose.z))n++}
+  return n>8
+ })
+ return r.some(Boolean)?r:null
 }
 function velocidadCircuito(r,t){
  if(r<4)return velocidades[r]
@@ -2055,6 +2066,11 @@ function ejecutarManiobra(q,p,dt,pintar){
 export function moveTraffic(dt,player,pintar=true){
  if(dt)indexarEstacionados(player)
  for(const q of traffic){
+  // Ciclovía por la calzada de este circuito: esos carros esperan guardados y vuelven a salir lejos de la vista.
+  if(cierre.rutas?.[q.r]&&!q.exterior&&!q.inactivo&&q.desplazado!==true&&q!==player.seat){
+   if(q.x<9e4){q.maniobra=null;q.obj.visible=false;q.x=q.z=1e5;q.reincorporar=true}
+   continue
+  }
   if(q.exterior||q.desplazado===true||q.reincorporar||q.inactivo){
    q.maniobra=null;q.esperaCircuito=0
    if(q.exterior||q.desplazado===true||q.inactivo)continue
