@@ -1,5 +1,5 @@
-// Choques del carro del jugador contra lo fijo: las matas y los postes de señal
-// ceden, los troncos y los muros devuelven el carro sin atravesarlos.
+// Choques del carro del jugador contra lo fijo: las matas ceden; los troncos,
+// los postes y los muros devuelven el carro sin atravesarlos.
 import assert from 'node:assert/strict'
 import {copyFile,mkdtemp,readdir,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -21,7 +21,7 @@ try{
  const modulos=(await readdir(base)).filter(n=>n.endsWith('.js')&&n!=='render.js')
  await Promise.all(modulos.map(n=>copyFile(new URL(n,base),join(tmp,n))))
  await writeFile(join(tmp,'package.json'),'{"type":"module"}');await writeFile(join(tmp,'render.js'),render)
- const [gfx,control,espacio,{cars,traffic,ubicarAuto},pasos,{obstacles}]=await Promise.all(['render','control','espacio','cars','pisos','barrio'].map(importar))
+ const [gfx,control,espacio,{cars,traffic,ubicarAuto},pasos,{obstacles},postes]=await Promise.all(['render','control','espacio','cars','pisos','barrio','postes'].map(importar))
  const {actor:p}=control,piso=pasos.infraestructura(gfx.T,gfx.scene,p,true)
  const X=512,Z=909
  function correr({arboles=[],pared,v=14,gas=1,segundos=2.5,hz=60,a=0,moto=false}){
@@ -91,25 +91,30 @@ try{
  const moto=correr({moto:true,arboles:[[0,8,2,8]]});ver('moto sobre mata',moto)
  assert.ok(!moto.topes&&moto.vMin>7)
  const caeMoto=correr({moto:true,arboles:[[0,8,13,0]],gas:0});assert.ok(caeMoto.topes&&caeMoto.retroceso>.1)
- // Señales del barrio y de los tramos: tubo fino cede ante el carro, bolardo no.
- const senal=(radio,moto=false)=>{
+ // Señales, semáforos y bolardos: los anotados con el barrio y los que trae cada sector.
+ const senal=(radio,{moto=false,sector=false,v=12,d=8,gas=0}={})=>{
   // El tramo se agrega después de los fijos, cerca del origen de la ciudad.
   const x=-90,z=-300;espacio.registrar('0_-1',[[],[],[],[]]);espacio.registrar('0_0',[[],[],[],[]])
   for(const i of [-1,1])for(const j of [-2,-1,0])espacio.registrar(i+'_'+j,[[],[],[],[]])
   cars.length=0
-  const o=[x,z-8,radio,false];obstacles.push(o)
+  const o=[x,z-d,radio,false],g={userData:{}}
+  if(sector){postes.anotarPoste({g},x,z-d,radio);postes.montarPostes(g)}else obstacles.push(o)
   const c={obj:new gfx.T.Group(),id:0,nivel:0};if(moto)Object.assign(c,{ride:true,tipo:'moto'})
   ubicarAuto(c,x,z,0)
   if(moto)Object.assign(c.obj.userData,{wheels:[{rotation:{x:0},userData:{radio:.3}}],rider:{visible:true}});else cars.push(c)
-  Object.assign(p,{seat:c,x,z,a:0,v:12,steer:0,impacto:0,vehiculoPrevio:null})
-  let topes=0,golpe=0,vMin=12
-  for(let i=0;i<150;i++){if(control.step(.01,1,0,false,false,piso))topes++;golpe=Math.max(golpe,p.impacto);p.impacto=0;vMin=Math.min(vMin,p.v)}
-  obstacles.splice(obstacles.indexOf(o),1)
-  return {topes,golpe,vMin,avance:z-p.z}
+  Object.assign(p,{seat:c,x,z,a:0,v,steer:0,impacto:0,vehiculoPrevio:null})
+  let topes=0,golpe=0,zMin=z,retroceso=0
+  for(let i=0;i<150;i++){if(control.step(.01,gas,0,false,false,piso))topes++;golpe=Math.max(golpe,p.impacto);p.impacto=0;zMin=Math.min(zMin,p.z);retroceso=Math.max(retroceso,p.z-zMin)}
+  if(sector){postes.desmontarPostes(g);assert.equal(postes.posteEn(x,z-d,1),null)}else obstacles.splice(obstacles.indexOf(o),1)
+  return {topes,golpe,retroceso,avance:z-p.z}
  }
- const fina=senal(.06),bolardo=senal(.135),motoSenal=senal(.06,true)
- ver('señal',fina);ver('bolardo',bolardo)
- assert.ok(!fina.topes&&fina.golpe>2.3&&fina.vMin<11&&fina.avance>10,'La señal cede con golpe')
- assert.ok(bolardo.topes&&motoSenal.topes,'El bolardo detiene; la señal detiene una moto')
- console.log('Matas, señales, troncos y muros verificados.')
+ for(const sector of [false,true])for(const [n,radio] of [['señal',.03],['semáforo',.06],['bolardo',.12],['poste de red',.16]]){
+  const r=senal(radio,{sector});ver(n+(sector?' de sector':''),r)
+  assert.ok(r.topes&&r.golpe>2.3&&r.avance<8,n+' detiene el carro sin dejarse atravesar')
+  assert.ok(r.retroceso>.4&&r.retroceso<2.5,n+' lo devuelve: '+r.retroceso)
+  const moto=senal(radio,{sector,moto:true});assert.ok(moto.topes&&moto.retroceso>.1&&moto.avance<8)
+ }
+ // Un poste que aparece debajo del carro, al cargar el sector, no lo atrapa.
+ const preso=senal(.06,{sector:true,v:1,d:1,gas:1});assert.ok(!preso.topes&&preso.avance>2,'Puede salir')
+ console.log('Matas, postes, troncos y muros verificados.')
 }finally{await rm(tmp,{recursive:true,force:true})}

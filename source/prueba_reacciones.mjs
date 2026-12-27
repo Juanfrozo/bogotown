@@ -130,7 +130,7 @@ test('el aviso invierte la marcha en el andén, respeta obstáculos y caduca',()
 })
 
 const fisica=(await readFile(new URL('choques.js',dist),'utf8')).replace(/^import .*$/gm,'').replace(/^export /gm,'')
-const conducir=new Function('cars','traffic','bloqueo','roce','chocaPilar',fisica+';return conducir')([],[],()=>0,{},()=>false)
+const conducir=new Function('cars','traffic','bloqueo','roce','posteEn','chocaPilar',fisica+';return conducir')([],[],()=>0,{},()=>null,()=>false)
 for(const [caso,v] of [['roce',1.25],['frente',12],['reversa',-6],['pared',17],['desnivel',10]]){
  test('carro contra peatón · '+caso,()=>{
   let retenido=false
