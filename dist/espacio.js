@@ -1,3 +1,4 @@
+import {cierre,tocaSolido} from './calzadaCerrada.js'
 import {obstaculosAutoNorte} from './autoNorte.js'
 import {obstaculosAutoSur} from './autoSur.js'
 import {obstaculosLiceo} from './patioLiceo.js'
@@ -385,6 +386,7 @@ export function tocaAuto(q,x,z,r){
 export function bloqueo(x,z,r,except=null,checkCars=true,nivel=except?.nivel||0,soloFijos=false,cache=null,salvar=false,pisar=false){
  const hit=bloqueoFijo(x,z,r,nivel,soloFijos,false,salvar,pisar)
  if(hit)return hit
+ if(cierre.solidos&&nivel<1&&tocaSolido(x,z,r))return 1
  if(checkCars&&(colisionBus?.(x,z,r,nivel,except)||patrullas.length&&tocaPatrulla(x,z,r,nivel,except)||ajenos.length&&tocaAjeno(x,z,r,nivel)))return 1
  if(checkCars&&!soloFijos)for(const list of candidatos(cache,x,z,r))for(const q of list){
   if(q!==except&&abs((q.nivel||0)-nivel)<=2.4&&tocaAuto(q,x,z,r))return 1
@@ -399,6 +401,9 @@ export function cabeAuto(x,z,a,c,nivel=c?.nivel||0,listas=vehiculos,cerca=null){
   const xx=x+t*u,zz=z-t*v
   const hit=bloqueoFijo(xx,zz,radio,nivel,false,true)
   if(hit)return hit
+  if(cierre.solidos&&nivel<1&&tocaSolido(xx,zz,radio))return 1
+  // A la ciclovía no entra ningún motor. El que ya estaba adentro cuando abrió puede salir.
+  if(cierre.dentro&&c&&c.tipo!=='bike'&&nivel<1&&cierre.dentro(xx,zz)&&!cierre.dentro(c.x,c.z))return 1
   if(colisionBus?.(xx,zz,radio,nivel)||patrullas.length&&tocaPatrulla(xx,zz,radio,nivel,c)||ajenos.length&&tocaAjeno(xx,zz,radio,nivel))return 1
   if(cerca){
    for(const q of cerca)if(tocaAuto(q,xx,zz,radio))return 1
